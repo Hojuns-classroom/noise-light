@@ -1,0 +1,1294 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>교실 소음 신호등</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+  :root {
+    --bg: #FAF8F3;
+    --panel: #FFFFFF;
+    --line: #E6E1D6;
+    --ink: #2B2A27;
+    --ink-soft: #77736A;
+    --green: #2E9E5B;
+    --yellow: #F2B705;
+    --yellow-text: #B07F00;
+    --red: #D64545;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif;
+    overflow: hidden;
+  }
+
+  /* ---------- 전체 틀 (16:9 TV 기준) ---------- */
+  .app {
+    height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+  }
+  .topbar {
+    display: flex; align-items: center; gap: 12px;
+    padding: 1.2vh 2vw;
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar .spacer { flex: 1; }
+
+  /* ---------- 버튼 공통 ---------- */
+  button { font: inherit; cursor: pointer; }
+  .mode-btn, .icon-btn {
+    font-size: clamp(16px, 2.4vh, 26px); font-weight: 600;
+    padding: .9vh 1.4vw; border-radius: 999px;
+    border: 2px solid var(--line); background: var(--panel); color: var(--ink);
+    white-space: nowrap;
+  }
+  .mode-btn:hover, .icon-btn:hover { border-color: var(--ink-soft); }
+  .mode-btn.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .modes { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* ---------- 설정 패널 ---------- */
+  .backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,.25); z-index: 30;
+  }
+  .backdrop[hidden] { display: none; }
+  .panel {
+    position: fixed; top: 0; right: 0; bottom: 0;
+    width: min(460px, 92vw);
+    background: var(--panel); z-index: 31;
+    box-shadow: -8px 0 24px rgba(0,0,0,.15);
+    display: flex; flex-direction: column;
+    transform: translateX(105%); transition: transform .25s ease;
+    font-size: 17px;
+  }
+  .panel.open { transform: none; }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 20px; border-bottom: 1px solid var(--line);
+  }
+  .panel-head h2 { margin: 0; font-size: 22px; }
+  .panel-close { border: none; background: none; font-size: 26px; padding: 4px 8px; }
+  .panel-body { overflow-y: auto; padding: 8px 20px 32px; }
+  .panel section { padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .panel section:last-child { border-bottom: none; }
+  .panel h3 { margin: 0 0 12px; font-size: 18px; }
+  .panel [hidden] { display: none !important; }
+  .panel .note { margin: 8px 0 0; font-size: 14px; color: var(--ink-soft); line-height: 1.5; }
+  .panel .row { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+  .panel .row > span:first-child { width: 128px; flex-shrink: 0; }
+  .panel input[type=range] { flex: 1; accent-color: var(--ink); }
+  .panel output { width: 44px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .panel input[type=number] {
+    font: inherit; width: 90px; padding: 6px 10px; text-align: right;
+    border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  }
+  .panel .row > span:last-child:not(:first-child) { font-size: 15px; color: var(--ink-soft); }
+  .panel select, .panel input[type=text] {
+    font: inherit; flex: 1; min-width: 0; padding: 6px 10px;
+    border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  }
+  .panel .modes .mode-btn { font-size: 15px; padding: 6px 12px; }
+  .small-btn {
+    font-size: 15px; padding: 6px 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: #fff;
+  }
+  .small-btn:hover { border-color: var(--ink-soft); }
+  .live { display: flex; align-items: center; gap: 14px; }
+  .live-num {
+    font-size: 48px; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 80px;
+  }
+  .live-stage { font-size: 18px; font-weight: 700; }
+  .stage-0 .live-num, .stage-0 .live-stage { color: var(--green); }
+  .stage-1 .live-num, .stage-1 .live-stage { color: var(--yellow-text); }
+  .stage-2 .live-num, .stage-2 .live-stage { color: var(--red); }
+  .dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; vertical-align: -1px; }
+  .unsaved { color: var(--red); font-size: .8em; margin-left: 12px; }
+
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    min-height: 0;
+  }
+  .left, .right {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 2vh 2vw;
+    min-height: 0;
+  }
+  .left { border-right: 1px solid var(--line); }
+
+  /* ---------- 신호등 ---------- */
+  .light-row { display: flex; align-items: center; gap: 3vw; }
+  .housing {
+    height: 62vh;
+    aspect-ratio: 1 / 2.9;
+    background: #2F2F33;
+    border-radius: 6vh;
+    padding: 2.4vh 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    box-shadow: 0 1vh 3vh rgba(0,0,0,.18);
+  }
+  .lamp {
+    width: 78%; aspect-ratio: 1;
+    border-radius: 50%;
+    opacity: .16;
+    transition: opacity .3s ease, box-shadow .3s ease;
+  }
+  .lamp.red    { background: var(--red); }
+  .lamp.yellow { background: var(--yellow); }
+  .lamp.green  { background: var(--green); }
+  .lamp.on { opacity: 1; }
+  .lamp.red.on    { box-shadow: 0 0 4vh var(--red); }
+  .lamp.yellow.on { box-shadow: 0 0 4vh var(--yellow); }
+  .lamp.green.on  { box-shadow: 0 0 4vh var(--green); }
+
+  .status { display: flex; flex-direction: column; align-items: center; gap: 1vh; min-width: 14vw; }
+  .status .icon { font-size: clamp(64px, 14vh, 160px); line-height: 1; }
+  .status .label {
+    font-size: clamp(48px, 8vh, 104px);
+    font-weight: 800;
+    white-space: nowrap;
+    transition: color .3s ease;
+  }
+  .stage-0 .status .label { color: var(--green); }
+  .stage-1 .status .label { color: var(--yellow-text); }
+  .stage-2 .status .label { color: var(--red); }
+
+  /* ---------- 소리 크기 게이지 ---------- */
+  .gauge-wrap { width: min(90%, 640px); margin-top: 3vh; }
+  .gauge-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: clamp(16px, 2.4vh, 26px); color: var(--ink-soft); margin-bottom: .8vh;
+  }
+  .gauge {
+    position: relative; height: 4vh; min-height: 24px;
+    background: #ECE8DF; border-radius: 99px; overflow: visible;
+  }
+  .gauge-fill {
+    position: absolute; left: 0; top: 0; bottom: 0;
+    width: 0%;
+    border-radius: 99px;
+    background: var(--green);
+    transition: width .1s linear, background-color .3s ease;
+  }
+  .stage-1 .gauge-fill { background: var(--yellow); }
+  .stage-2 .gauge-fill { background: var(--red); }
+  .gauge-mark {
+    position: absolute; top: -0.8vh; bottom: -0.8vh; width: 3px;
+    background: var(--ink); border-radius: 2px;
+    transform: translateX(-50%);
+  }
+  .gauge-mark span {
+    position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+    margin-top: .6vh;
+    font-size: clamp(14px, 2vh, 22px); white-space: nowrap; color: var(--ink-soft);
+  }
+
+  /* ---------- 집중 타이머 ---------- */
+  .right { --tfs: clamp(120px, 14vh, 220px); gap: 1.8vh; padding-top: 1.2vh; padding-bottom: 1.2vh; }
+  .timer {
+    position: relative;
+    width: min(calc(var(--tfs) * 3.6), 60vh, 44vw);
+    aspect-ratio: 1;
+    min-width: 400px;
+  }
+  .ring { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 12; }
+  .ring-bg { stroke: #ECE8DF; }
+  .ring-fg { stroke: var(--green); stroke-linecap: round; transition: stroke .3s ease; }
+  .stage-1 .ring-fg { stroke: var(--yellow); }
+  .stage-2 .ring-fg { stroke: var(--red); }
+  .time {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: var(--tfs); font-weight: 800; letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .timer.idle .time { color: var(--ink-soft); }
+  .timer.paused .time { opacity: .45; }
+
+  .controls { display: flex; flex-direction: column; align-items: center; gap: 1.4vh; transition: opacity .3s ease; }
+  body.timer-running .controls { opacity: .25; }
+  body.timer-running .controls:hover, body.timer-running .controls:focus-within { opacity: 1; }
+  .ctrl-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .btn {
+    font-size: clamp(16px, 2.4vh, 26px); font-weight: 600;
+    padding: .9vh 1.2vw; border-radius: 12px;
+    border: 2px solid var(--line); background: var(--panel); color: var(--ink);
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--ink-soft); }
+  .btn:disabled { opacity: .35; cursor: default; }
+  .btn-main {
+    font-size: clamp(20px, 3.2vh, 34px); font-weight: 800;
+    padding: 1.2vh 2.4vw; min-width: 11em;
+    background: var(--ink); border-color: var(--ink); color: #fff;
+  }
+  .btn-main:hover:not(:disabled) { filter: brightness(1.25); border-color: var(--ink); }
+  .btn-sub { font-size: clamp(20px, 3.2vh, 34px); padding: 1.2vh 1.6vw; }
+
+  /* 타이머 끝 안내 (2차에서 결과 화면으로 바뀔 예정) */
+  .done-card {
+    background: var(--panel); border-radius: 24px; padding: 5vh 5vw;
+    box-shadow: 0 2vh 6vh rgba(0,0,0,.2);
+    display: flex; flex-direction: column; align-items: center; gap: 2.4vh;
+  }
+  .done-card .big { font-size: clamp(64px, 12vh, 140px); line-height: 1; }
+  .done-card h2 { margin: 0; font-size: clamp(36px, 6vh, 72px); }
+
+  .panel .check { display: flex; align-items: center; gap: 10px; margin: 10px 0; cursor: pointer; }
+  .panel .check input { width: 20px; height: 20px; accent-color: var(--ink); }
+
+  /* ---------- 오른쪽 / 아래 (다음 조각에서 채움) ---------- */
+  .placeholder {
+    color: var(--ink-soft); font-size: clamp(18px, 2.6vh, 28px); text-align: center; line-height: 1.6;
+  }
+  .bottombar {
+    border-top: 1px solid var(--line);
+    padding: 1.4vh 2vw;
+    font-size: clamp(18px, 2.8vh, 32px);
+    display: flex; align-items: center; gap: 1.6vw;
+  }
+  .bottombar .star-title { font-weight: 700; white-space: nowrap; }
+  .bottombar .star-count { font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bottombar .star-count b { display: inline-block; }
+  .bottombar .star-count b.pop { animation: pop .6s ease; }
+  @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+
+  .bar { position: relative; flex: 1; height: 2.4vh; min-height: 16px; background: #ECE8DF; border-radius: 99px; overflow: hidden; }
+  .bar-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; border-radius: 99px; transition: width .4s ease; }
+  .goal-fill { background: #E8A900; }
+  .next-fill { background: var(--ink); transition: width .1s linear; }
+
+  /* 다음 별까지 */
+  .next-star { width: min(80%, 560px); display: flex; flex-direction: column; gap: .8vh; }
+  .next-text {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: clamp(18px, 2.8vh, 32px); font-weight: 700;
+  }
+  .next-text .sub { font-size: .75em; font-weight: 500; color: var(--ink-soft); }
+  .next-star.idle .bar { opacity: .4; }
+
+  /* ---------- 빨간 화면 깜빡임 (F2-1) ----------
+     가장자리는 진하게, 가운데는 비워서 글자가 가려지지 않게. 1초에 1번. */
+  .flash {
+    position: fixed; inset: 0; pointer-events: none; z-index: 20;
+    opacity: 0;
+    background: radial-gradient(ellipse at center,
+      rgba(214, 69, 69, 0) 40%,
+      rgba(214, 69, 69, .35) 72%,
+      rgba(214, 69, 69, .85) 100%);
+  }
+  body.flashing .flash { animation: redPulse 1s ease-in-out infinite; }
+  @keyframes redPulse { 0%, 100% { opacity: .15; } 50% { opacity: 1; } }
+
+  /* ---------- 마이크 없이 쓰는 중 ---------- */
+  .nomic-box { display: none; flex-direction: column; align-items: center; gap: 2vh; text-align: center; }
+  body.no-mic .nomic-box { display: flex; }
+  body.no-mic .light-row, body.no-mic .gauge-wrap { display: none; }
+  .nomic-box .icon { font-size: clamp(64px, 12vh, 140px); line-height: 1; }
+  .nomic-box p { margin: 0; font-size: clamp(20px, 3vh, 34px); color: var(--ink-soft); }
+
+  /* ---------- 시작 화면 ---------- */
+  .start-light { display: flex; gap: 1.4vh; padding: 1.4vh 2.4vh; background: #2F2F33; border-radius: 99px; }
+  .start-light i { width: 5vh; height: 5vh; border-radius: 50%; display: block; }
+  .overlay .lead { font-size: clamp(20px, 3.2vh, 34px); color: var(--ink); }
+  .privacy {
+    font-size: clamp(16px, 2.4vh, 24px) !important; color: var(--ink-soft);
+    background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 1.2vh 2vw;
+  }
+  .err-actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .err-actions[hidden] { display: none; }
+  .btn-plain {
+    font-size: clamp(18px, 2.6vh, 28px); font-weight: 600;
+    padding: 1.2vh 2vw; border-radius: 12px;
+    border: 2px solid var(--line); background: #fff; color: var(--ink);
+  }
+  .btn-plain:hover { border-color: var(--ink-soft); }
+
+  /* 목표 달성 축하 */
+  #confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 55; }
+
+  /* ---------- 마이크 켜기 덮개 (⑤에서 시작 화면으로 바뀔 예정) ---------- */
+  .overlay {
+    position: fixed; inset: 0;
+    background: rgba(250, 248, 243, .97);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.4vh;
+    text-align: center; padding: 4vh;
+    z-index: 50;
+  }
+  .overlay[hidden] { display: none; }
+  #micOverlay { background: var(--bg); }
+  .overlay h1 { margin: 0; font-size: clamp(32px, 6vh, 64px); }
+  .overlay p { margin: 0; font-size: clamp(18px, 2.8vh, 28px); color: var(--ink-soft); }
+  .overlay .error { color: var(--red); font-weight: 600; }
+  .btn-big {
+    font: inherit; font-size: clamp(22px, 3.4vh, 36px); font-weight: 700;
+    padding: 1.6vh 3.2vw; border: none; border-radius: 16px;
+    background: var(--green); color: #fff; cursor: pointer;
+  }
+  .btn-big:hover { filter: brightness(1.07); }
+
+  /* ---------- 테스트용 가짜 소리 슬라이더 (?test 주소일 때만) ---------- */
+  .testbox {
+    position: fixed; left: 12px; bottom: 12px; z-index: 60;
+    background: #fff; border: 2px dashed var(--ink-soft); border-radius: 10px;
+    padding: 8px 12px; font-size: 14px;
+  }
+  .testbox input { width: 260px; vertical-align: middle; }
+</style>
+</head>
+<body class="stage-0">
+<div class="app" id="app">
+  <header class="topbar">
+    <nav class="modes" data-modes>
+      <button class="mode-btn" data-mode="solo">🤫 혼자 공부</button>
+      <button class="mode-btn" data-mode="pair">👥 짝 활동</button>
+      <button class="mode-btn" data-mode="group">🗣️ 모둠 활동</button>
+      <button class="mode-btn" data-mode="custom">⚙️ 직접</button>
+    </nav>
+    <div class="spacer"></div>
+    <button class="icon-btn" id="fsBtn">⛶ 전체화면</button>
+    <button class="icon-btn" id="settingsBtn">⚙ 설정</button>
+  </header>
+
+  <main class="main">
+    <section class="left">
+      <div class="nomic-box">
+        <div class="icon">🎤</div>
+        <p>지금은 마이크 없이<br>타이머만 쓰고 있어요</p>
+        <button class="btn-plain" id="micAgainBtn">🎤 마이크 켜기</button>
+      </div>
+      <div class="light-row">
+        <div class="housing" aria-hidden="true">
+          <div class="lamp red"    id="lampRed"></div>
+          <div class="lamp yellow" id="lampYellow"></div>
+          <div class="lamp green on" id="lampGreen"></div>
+        </div>
+        <div class="status" role="status" aria-live="polite">
+          <div class="icon" id="stageIcon">🤫</div>
+          <div class="label" id="stageLabel">조용해요</div>
+        </div>
+      </div>
+
+      <div class="gauge-wrap">
+        <div class="gauge-head"><span>소리 크기</span><span id="scoreText">0</span></div>
+        <div class="gauge">
+          <div class="gauge-fill" id="gaugeFill"></div>
+          <div class="gauge-mark" id="markY"><span>노랑</span></div>
+          <div class="gauge-mark" id="markR"><span>빨강</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="right">
+      <div class="timer idle" id="timer">
+        <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
+          <circle class="ring-bg" cx="100" cy="100" r="90"></circle>
+          <circle class="ring-fg" id="ringFg" cx="100" cy="100" r="90"></circle>
+        </svg>
+        <div class="time" id="timeText" role="timer" aria-live="off">10:00</div>
+      </div>
+
+      <div class="controls">
+        <div class="ctrl-row">
+          <button class="btn btn-main" id="startBtn">▶ 시작</button>
+          <button class="btn btn-sub" id="resetBtn">↺ 처음으로</button>
+        </div>
+        <div class="ctrl-row">
+          <button class="btn" data-add="-1">−1분</button>
+          <button class="btn" data-set="5">5분</button>
+          <button class="btn" data-set="10">10분</button>
+          <button class="btn" data-set="15">15분</button>
+          <button class="btn" data-set="20">20분</button>
+          <button class="btn" data-add="1">+1분</button>
+        </div>
+      </div>
+      <div class="next-star idle" id="nextStar">
+        <div class="next-text"><span id="nextText">⭐ 다음 별까지 3:00</span><span class="sub" id="nextSub"></span></div>
+        <div class="bar"><div class="bar-fill next-fill" id="nextFill"></div></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="bottombar">
+    <span class="star-title">⭐ 우리 반 별</span>
+    <div class="bar"><div class="bar-fill goal-fill" id="goalFill"></div></div>
+    <span class="star-count"><b id="starCount">0</b> / <span id="goalCount">30</span></span>
+    <span class="unsaved" id="unsaved" hidden>저장되지 않아요</span>
+  </footer>
+</div>
+
+<div class="overlay" id="doneOverlay" hidden>
+  <div class="done-card">
+    <div class="big">⏰</div>
+    <h2>시간이 끝났어요!</h2>
+    <p id="doneStars" style="margin:0;font-size:clamp(22px,3.6vh,40px);font-weight:700"></p>
+    <button class="btn-big" id="doneClose">확인</button>
+  </div>
+</div>
+
+<div class="overlay" id="goalOverlay" hidden>
+  <div class="done-card">
+    <div class="big">🎉</div>
+    <h2>우리 반 목표 달성!</h2>
+    <p id="goalText" style="margin:0;font-size:clamp(22px,3.6vh,40px);font-weight:700"></p>
+    <button class="btn-big" id="goalClose">확인</button>
+  </div>
+</div>
+<canvas id="confetti" hidden></canvas>
+
+<div class="backdrop" id="backdrop" hidden></div>
+<aside class="panel" id="panel" aria-hidden="true" aria-label="설정">
+  <div class="panel-head">
+    <h2>⚙ 설정</h2>
+    <button class="panel-close" id="panelClose" aria-label="설정 닫기">✕</button>
+  </div>
+  <div class="panel-body">
+    <section>
+      <h3>지금 소리 점수</h3>
+      <div class="live">
+        <span class="live-num" id="liveScore">0</span>
+        <span class="live-stage" id="liveStage">조용해요</span>
+      </div>
+      <p class="note">조용히 있을 때, 보통 목소리로 말할 때 숫자를 보고 아래 기준값을 맞춰 보세요.</p>
+    </section>
+
+    <section>
+      <h3>활동 모드와 기준값</h3>
+      <nav class="modes" data-modes>
+        <button class="mode-btn" data-mode="solo">🤫 혼자 공부</button>
+        <button class="mode-btn" data-mode="pair">👥 짝 활동</button>
+        <button class="mode-btn" data-mode="group">🗣️ 모둠 활동</button>
+        <button class="mode-btn" data-mode="custom">⚙️ 직접</button>
+      </nav>
+      <div class="row">
+        <span><span class="dot" style="background:var(--yellow)"></span> 노랑 시작</span>
+        <input type="range" id="thrY" min="5" max="95" step="1">
+        <output id="thrYv"></output>
+      </div>
+      <div class="row">
+        <span><span class="dot" style="background:var(--red)"></span> 빨강 시작</span>
+        <input type="range" id="thrR" min="10" max="100" step="1">
+        <output id="thrRv"></output>
+      </div>
+      <button class="small-btn" id="thrReset">이 모드 기준값 처음대로</button>
+      <p class="note">점수가 이 숫자를 넘으면 그 색이 돼요. 모드마다 따로 기억해요.</p>
+    </section>
+
+    <section>
+      <h3>마이크</h3>
+      <div class="row" id="micRow">
+        <span>사용할 마이크</span>
+        <select id="micSelect"></select>
+      </div>
+      <div class="row">
+        <span>감도</span>
+        <input type="range" id="sens" min="0.5" max="3" step="0.1">
+        <output id="sensV"></output>
+      </div>
+      <p class="note" id="micNote"></p>
+      <p class="note">이 점수는 실제 데시벨(dB)이 아니라 0~100 사이의 상대 점수예요. 마이크마다 감도가 달라서 교실에 맞게 기준값을 조정해야 해요.</p>
+    </section>
+
+    <section>
+      <h3>신호등 문구</h3>
+      <div class="row"><span>🤫 초록</span><input type="text" id="label0" maxlength="12"></div>
+      <div class="row"><span>🙂 노랑</span><input type="text" id="label1" maxlength="12"></div>
+      <div class="row"><span>🙉 빨강</span><input type="text" id="label2" maxlength="12"></div>
+    </section>
+
+    <section>
+      <h3>소리 · 화면</h3>
+      <label class="check"><input type="checkbox" id="flashOn"> 빨강일 때 화면 가장자리를 빨갛게 깜빡이기</label>
+      <p class="note">1초에 1번 천천히 깜빡여요. 빛에 민감한(광과민성) 학생이 있으면 꺼 주세요.</p>
+      <label class="check"><input type="checkbox" id="chimeOn"> 타이머가 끝나면 알림음 (딩동댕 × 3번)</label>
+      <button class="small-btn" id="chimeTest">🔔 알림음 미리 듣기</button>
+      <p class="note">시끄러울 때 나는 경고음은 없어요. 이 알림음은 타이머 끝을 알리는 용도예요.</p>
+    </section>
+
+    <section>
+      <h3>⭐ 학급 별</h3>
+      <div class="row">
+        <span>지금 모은 별</span>
+        <input type="number" id="starsInput" min="0" max="9999" step="1">
+        <span>개</span>
+      </div>
+      <div class="row">
+        <button class="small-btn" id="starMinus">별 −1</button>
+        <button class="small-btn" id="starPlus">별 +1</button>
+        <button class="small-btn" id="starClear">별 모두 지우기</button>
+      </div>
+      <p class="note">학교 컴퓨터가 초기화되어 별이 사라졌다면 위 칸에 다시 적어 주세요.</p>
+      <div class="row">
+        <span>학급 목표</span>
+        <input type="number" id="goalInput" min="1" max="999" step="1">
+        <span>개</span>
+      </div>
+      <div class="row">
+        <span>별 1개 받는 시간</span>
+        <input type="number" id="minPerStarInput" min="1" max="20" step="1">
+        <span>분 동안 초록·노랑 유지</span>
+      </div>
+      <div class="row">
+        <span>연속 기록 초기화</span>
+        <input type="number" id="redResetInput" min="1" max="30" step="1">
+        <span>초 동안 빨강이면</span>
+      </div>
+      <p class="note">빨강이 되어도 이미 받은 별은 줄지 않아요. "다음 별까지" 시간만 처음부터 다시 세요.</p>
+    </section>
+
+    <section>
+      <button class="small-btn" id="resetAll">설정 기본값으로</button>
+      <p class="note">모든 설정을 처음 상태로 되돌려요. 모은 별은 그대로 남아요.</p>
+    </section>
+  </div>
+</aside>
+
+<div class="flash" aria-hidden="true"></div>
+
+<div class="overlay" id="micOverlay">
+  <div class="start-light" aria-hidden="true">
+    <i style="background:var(--red)"></i><i style="background:var(--yellow)"></i><i style="background:var(--green)"></i>
+  </div>
+  <h1>교실 소음 신호등</h1>
+  <p class="lead">우리 반 목소리 크기를 신호등으로 보여 주고, 조용히 집중한 시간만큼 별을 모아요.</p>
+  <p class="privacy">🔒 이 앱은 소리 크기만 재요. 녹음하거나 저장하지 않아요.</p>
+  <button class="btn-big" id="micBtn">🎤 마이크 켜고 시작하기</button>
+  <p class="error" id="micError" hidden></p>
+  <div class="err-actions" id="errActions" hidden>
+    <button class="btn-plain" id="retryBtn">↻ 다시 시도</button>
+    <button class="btn-plain" id="noMicBtn">⏱️ 마이크 없이 타이머만 쓰기</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================
+     설정 (7-6) — ①단계에서는 '혼자 공부' 기준값만 사용
+     ========================================================= */
+  const STORE_KEY = 'noise-light-v1';
+  const DEFAULTS = {
+    mode: 'solo',
+    thr: {
+      solo:   { y: 25, r: 45 },
+      pair:   { y: 40, r: 60 },
+      group:  { y: 55, r: 75 },
+      custom: { y: 35, r: 55 }
+    },
+    minutesPerStar: 3,
+    redResetSeconds: 3,
+    classGoal: 30,
+    totalStars: 0,
+    goalCelebrated: false,
+    calibrationDb: -60,
+    sensitivity: 1.0,
+    flashOn: true,
+    chimeOn: true,
+    labels: ['조용해요', '조금 커요', '너무 커요'],
+    timerMinutes: 10,
+    micId: ''
+  };
+
+  let storageOk = true;
+  function loadSettings() {
+    const base = structuredClone(DEFAULTS);
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return base;
+      const saved = JSON.parse(raw);
+      return { ...base, ...saved, thr: { ...base.thr, ...(saved.thr || {}) } };
+    } catch (e) {
+      storageOk = false;
+      return base;
+    }
+  }
+  const settings = loadSettings();
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(settings));
+      storageOk = true;
+    } catch (e) {
+      storageOk = false;
+    }
+    document.getElementById('unsaved').hidden = storageOk;
+  }
+
+  /* =========================================================
+     음량 계산 (7-3)
+     ========================================================= */
+  const DB_TOP = -10;            // 상한
+  const MIN_RANGE = 15;          // 하한은 상한보다 최소 15 낮게
+  let analyser = null;
+  let sampleBuf = null;
+  let smoothScore = 0;           // 지수이동평균 값
+
+  // ?test 주소로 열면 마이크 대신 슬라이더 값을 씀 (개발·점검용)
+  const TEST_MODE = new URLSearchParams(location.search).has('test');
+  let testRaw = 0;
+
+  function readRawScore() {
+    if (TEST_MODE) return testRaw;
+    if (!analyser) return 0;
+    analyser.getFloatTimeDomainData(sampleBuf);
+    let sum = 0;
+    for (let i = 0; i < sampleBuf.length; i++) sum += sampleBuf[i] * sampleBuf[i];
+    const rms = Math.sqrt(sum / sampleBuf.length);
+    const dbfs = 20 * Math.log10(Math.max(rms, 1e-10));
+    let low = settings.calibrationDb;
+    if (low > DB_TOP - MIN_RANGE) low = DB_TOP - MIN_RANGE;
+    const score = (dbfs - low) / (DB_TOP - low) * 100 * settings.sensitivity;
+    return Math.min(100, Math.max(0, score));
+  }
+
+  /* =========================================================
+     단계 판정 (7-4)
+     0 = 초록, 1 = 노랑, 2 = 빨강
+     ========================================================= */
+  const UP_MS = 800;       // 올라갈 때 0.8초 연속
+  const DOWN_MS = 1500;    // 내려갈 때 1.5초 연속
+  const HYST = 3;          // 내려갈 때 기준을 3점 낮게
+  let stage = 0;
+  let upHeld = 0, downHeld = 0;
+
+  function currentThr() { return settings.thr[settings.mode] || DEFAULTS.thr.solo; }
+
+  function updateStage(score, dt) {
+    const { y, r } = currentThr();
+    const upTarget   = score >= r ? 2 : score >= y ? 1 : 0;
+    const downTarget = score >= r - HYST ? 2 : score >= y - HYST ? 1 : 0;
+
+    if (upTarget > stage) {
+      upHeld += dt; downHeld = 0;
+      if (upHeld >= UP_MS) { stage = upTarget; upHeld = 0; }
+    } else if (downTarget < stage) {
+      downHeld += dt; upHeld = 0;
+      if (downHeld >= DOWN_MS) { stage = downTarget; downHeld = 0; }
+    } else {
+      upHeld = 0; downHeld = 0;
+    }
+    return stage;
+  }
+
+  /* =========================================================
+     화면 그리기
+     ========================================================= */
+  const $ = (id) => document.getElementById(id);
+  const lamps = [$('lampGreen'), $('lampYellow'), $('lampRed')];
+  const ICONS = ['🤫', '🙂', '🙉'];
+  let shownStage = -1;
+
+  function renderStage(force) {
+    if (stage === shownStage && !force) return;
+    shownStage = stage;
+    document.body.classList.remove('stage-0', 'stage-1', 'stage-2');
+    document.body.classList.add('stage-' + stage);
+    lamps.forEach((el, i) => el.classList.toggle('on', i === stage));
+    $('stageIcon').textContent = ICONS[stage];
+    $('stageLabel').textContent = settings.labels[stage];
+    $('liveStage').textContent = settings.labels[stage];
+    // 빨강일 때만 깜빡임 (설정에서 끌 수 있음). 빨강을 벗어나면 바로 멈춤
+    document.body.classList.toggle('flashing', stage === 2 && settings.flashOn && !noMic);
+  }
+
+  function renderGauge() {
+    $('gaugeFill').style.width = smoothScore.toFixed(1) + '%';
+    $('scoreText').textContent = Math.round(smoothScore);
+    $('liveScore').textContent = Math.round(smoothScore);
+    const { y, r } = currentThr();
+    $('markY').style.left = y + '%';
+    $('markR').style.left = r + '%';
+  }
+
+  /* =========================================================
+     100ms마다 측정 → 판정 → 화면
+     ========================================================= */
+  let lastTick = 0;
+  function tick() {
+    const now = Date.now();
+    // 탭이 뒤로 가서 간격이 길어져도 한 번에 1초 넘게 반영하지 않음
+    const dt = lastTick ? Math.min(now - lastTick, 1000) : 100;
+    lastTick = now;
+
+    const raw = readRawScore();
+    smoothScore = 0.8 * smoothScore + 0.2 * raw;
+    updateStage(smoothScore, dt);
+    renderStage();
+    renderGauge();
+    updateStars(dt);
+    renderNextStar();
+    updateTimer();
+  }
+
+  /* =========================================================
+     마이크 켜기 (7-7 예외 안내는 ②차에서 더 다듬음)
+     ========================================================= */
+  let audioCtx = null, micStream = null, micSource = null;
+
+  function micErrorText(e) {
+    return {
+      NotAllowedError: '마이크가 막혀 있어요. 주소창 왼쪽 자물쇠 아이콘 → 마이크 → 허용으로 바꾼 뒤 다시 눌러 주세요.',
+      NotFoundError:   '마이크를 찾지 못했어요. 웹캠이나 USB 마이크를 연결해 주세요.',
+      NotReadableError:'다른 프로그램이 마이크를 쓰고 있어요. 줌, 녹음 프로그램 등을 닫고 다시 눌러 주세요.'
+    }[e.name] || ('마이크를 켜지 못했어요. (' + e.name + ')');
+  }
+
+  // settings.micId 마이크를 연다. 실패하면 오류를 그대로 던진다.
+  async function openMic() {
+    const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    if (settings.micId) audio.deviceId = { exact: settings.micId };
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio });
+    } catch (e) {
+      // 저장해 둔 마이크가 없어졌으면 기본 마이크로 자동 전환
+      if (settings.micId && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) {
+        delete audio.deviceId;
+        stream = await navigator.mediaDevices.getUserMedia({ audio });
+        settings.micId = '';
+        saveSettings();
+      } else {
+        throw e;
+      }
+    }
+    // 이전 마이크는 끈다
+    if (micSource) micSource.disconnect();
+    if (micStream) micStream.getTracks().forEach((t) => t.stop());
+    micStream = stream;
+
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    if (!analyser) {
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 2048;
+      sampleBuf = new Float32Array(analyser.fftSize);
+    }
+    micSource = audioCtx.createMediaStreamSource(stream);
+    micSource.connect(analyser);   // 스피커로는 연결하지 않음 (소리를 다시 내보내지 않음)
+  }
+
+  let noMic = false;   // '마이크 없이 타이머만 쓰기' 상태
+
+  async function startMic() {
+    $('micError').hidden = true;
+    $('errActions').hidden = true;
+    if (!window.isSecureContext) {
+      showError('이 페이지는 https 주소로 열어야 마이크를 쓸 수 있어요.');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      showError('이 브라우저에서는 마이크를 쓸 수 없어요. 크롬, 웨일, 엣지 최신 버전으로 열어 주세요.');
+      return;
+    }
+    $('micBtn').disabled = true;
+    try {
+      await openMic();
+      setNoMic(false);
+      begin();
+    } catch (e) {
+      showError(micErrorText(e));
+    } finally {
+      $('micBtn').disabled = false;
+    }
+  }
+  function showError(msg) {
+    const errEl = $('micError');
+    errEl.textContent = msg;
+    errEl.hidden = false;
+    $('errActions').hidden = false;
+  }
+
+  function setNoMic(on) {
+    noMic = on;
+    document.body.classList.toggle('no-mic', on);
+    if (on) { stage = 0; smoothScore = 0; }
+    renderStage(true);
+  }
+
+  let started = false;
+  function begin() {
+    $('micOverlay').hidden = true;
+    if (started) return;
+    started = true;
+    setInterval(tick, 100);
+  }
+
+  $('micBtn').addEventListener('click', startMic);
+  $('retryBtn').addEventListener('click', startMic);
+  $('noMicBtn').addEventListener('click', () => { setNoMic(true); begin(); });
+  $('micAgainBtn').addEventListener('click', () => {
+    $('micError').hidden = true;
+    $('errActions').hidden = true;
+    $('micOverlay').hidden = false;
+    startMic();
+  });
+
+  /* =========================================================
+     전체화면 (F9)
+     ========================================================= */
+  function renderFsBtn() {
+    $('fsBtn').textContent = document.fullscreenElement ? '⛶ 전체화면 끝' : '⛶ 전체화면';
+  }
+  $('fsBtn').addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch (e) { /* 브라우저가 막으면 그냥 둠 */ }
+  });
+  document.addEventListener('fullscreenchange', renderFsBtn);
+  if (!document.fullscreenEnabled) $('fsBtn').hidden = true;
+
+  if (TEST_MODE) {
+    const box = document.createElement('div');
+    box.className = 'testbox';
+    box.innerHTML = '🧪 가짜 소리 <input type="range" min="0" max="100" value="0" id="testRange"> <b id="testVal">0</b>';
+    document.body.appendChild(box);
+    $('testRange').addEventListener('input', (e) => {
+      testRaw = Number(e.target.value);
+      $('testVal').textContent = testRaw;
+    });
+    begin();
+  }
+
+  /* =========================================================
+     집중 타이머 (F4)
+     state: idle(안 돎) / running(도는 중) / paused(잠깐 멈춤)
+     남은 시간 = 종료 예정 시각 − 지금 (7-5)
+     ========================================================= */
+  const RING_LEN = 2 * Math.PI * 90;
+  const timer = { state: 'idle', totalMs: 0, endAt: 0, remainMs: 0 };
+
+  function clampMinutes(m) { return Math.min(60, Math.max(1, Math.round(m))); }
+  settings.timerMinutes = clampMinutes(settings.timerMinutes || DEFAULTS.timerMinutes);
+
+  function timerRemain() {
+    if (timer.state === 'running') return Math.max(0, timer.endAt - Date.now());
+    if (timer.state === 'paused') return timer.remainMs;
+    return settings.timerMinutes * 60000;
+  }
+
+  function fmt(ms) {
+    const s = Math.ceil(ms / 1000);
+    return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function renderTimer() {
+    const remain = timerRemain();
+    const total = timer.state === 'idle' ? remain : timer.totalMs;
+    $('timeText').textContent = fmt(remain);
+    const ring = $('ringFg');
+    ring.style.strokeDasharray = RING_LEN;
+    ring.style.strokeDashoffset = RING_LEN * (1 - (total ? remain / total : 0));
+    const t = $('timer');
+    t.classList.toggle('idle', timer.state === 'idle');
+    t.classList.toggle('paused', timer.state === 'paused');
+    document.body.classList.toggle('timer-running', timer.state === 'running');
+    $('startBtn').textContent = { idle: '▶ 시작', running: '⏸ 잠깐 멈춤', paused: '▶ 계속' }[timer.state];
+    document.querySelectorAll('[data-add],[data-set]').forEach((b) => { b.disabled = timer.state !== 'idle'; });
+    $('resetBtn').disabled = timer.state === 'idle';
+  }
+
+  function startOrPause() {
+    ensureAudioCtx();   // 버튼을 누른 순간에 소리 장치를 깨워 둬야 끝날 때 알림음이 남
+    const now = Date.now();
+    if (timer.state === 'idle') {
+      resetStarSession();
+      timer.totalMs = settings.timerMinutes * 60000;
+      timer.endAt = now + timer.totalMs;
+      timer.state = 'running';
+    } else if (timer.state === 'running') {
+      timer.remainMs = Math.max(0, timer.endAt - now);
+      timer.state = 'paused';
+    } else {
+      timer.endAt = now + timer.remainMs;
+      timer.state = 'running';
+    }
+    renderTimer();
+  }
+
+  function resetTimer() {
+    timer.state = 'idle';
+    resetStarSession();
+    renderTimer();
+  }
+
+  function setMinutes(m) {
+    if (timer.state !== 'idle') return;
+    settings.timerMinutes = clampMinutes(m);
+    saveSettings();
+    renderTimer();
+  }
+
+  function updateTimer() {
+    if (timer.state === 'running' && Date.now() >= timer.endAt) finishTimer();
+    else renderTimer();
+  }
+
+  function finishTimer() {
+    timer.state = 'idle';
+    renderTimer();
+    if (settings.chimeOn) playChime();
+    $('doneStars').textContent = star.session > 0
+      ? '이번 시간에 별 ' + star.session + '개를 받았어요 ⭐'
+      : '다음 시간엔 별을 받아 봐요!';
+    star.streakMs = 0; star.redMs = 0;
+    $('doneOverlay').hidden = false;
+  }
+
+  // 끝 알림음: 종소리 "도-미-솔"을 3번 반복 (약 5초)
+  function ensureAudioCtx() {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) { /* 소리 장치가 없어도 타이머는 동작 */ }
+  }
+  function playChime() {
+    ensureAudioCtx();
+    if (!audioCtx) return;
+    // 여러 음이 겹쳐도 찢어지지 않게 압축기를 거쳐 크게 내보냄
+    const comp = audioCtx.createDynamicsCompressor();
+    const master = audioCtx.createGain();
+    master.gain.value = 1.4;
+    comp.connect(master).connect(audioCtx.destination);
+
+    function bell(freq, start) {
+      // 기본음 + 한 옥타브 위 배음 → 또렷한 종소리
+      [[freq, 0.5, 'triangle'], [freq * 2, 0.18, 'sine']].forEach(([f, peak, type]) => {
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.exponentialRampToValueAtTime(peak, start + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + 1.2);
+        osc.connect(g).connect(comp);
+        osc.start(start);
+        osc.stop(start + 1.3);
+      });
+    }
+    const t0 = audioCtx.currentTime + 0.05;
+    const notes = [523.25, 659.25, 783.99];   // 도 미 솔
+    for (let rep = 0; rep < 3; rep++) {
+      notes.forEach((f, i) => bell(f, t0 + rep * 1.5 + i * 0.2));
+    }
+  }
+
+  $('startBtn').addEventListener('click', startOrPause);
+  $('resetBtn').addEventListener('click', resetTimer);
+  document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => setMinutes(Number(b.dataset.set))));
+  document.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => setMinutes(settings.timerMinutes + Number(b.dataset.add))));
+  $('doneClose').addEventListener('click', () => { $('doneOverlay').hidden = true; });
+
+  $('chimeOn').addEventListener('change', (e) => { settings.chimeOn = e.target.checked; saveSettings(); });
+  $('chimeTest').addEventListener('click', playChime);
+  $('flashOn').addEventListener('change', (e) => { settings.flashOn = e.target.checked; saveSettings(); renderStage(true); });
+
+  /* =========================================================
+     학급 별 모으기 (F5)
+     - 타이머가 도는 동안 초록·노랑을 연속 N분 → 별 1개
+     - 빨강이 M초 이상 이어지면 연속 시간만 0으로 (받은 별은 그대로)
+     ========================================================= */
+  const star = { streakMs: 0, redMs: 0, session: 0 };
+
+  function needMs() { return settings.minutesPerStar * 60000; }
+  function resetStarSession() { star.streakMs = 0; star.redMs = 0; star.session = 0; }
+
+  function updateStars(dt) {
+    if (timer.state !== 'running' || noMic) return;   // 마이크가 없으면 별도 없음
+    if (stage === 2) {
+      star.redMs += dt;   // 빨강인 동안은 연속 시간이 늘지 않음
+      if (star.redMs >= settings.redResetSeconds * 1000) star.streakMs = 0;
+    } else {
+      star.redMs = 0;
+      star.streakMs += dt;
+      if (star.streakMs >= needMs()) {
+        star.streakMs -= needMs();
+        star.session++;
+        setStars(settings.totalStars + 1, true);
+      }
+    }
+  }
+
+  function fmtShort(ms) {
+    const s = Math.ceil(ms / 1000);
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function renderNextStar() {
+    const need = needMs();
+    const idle = timer.state === 'idle' || noMic;
+    const left = idle ? need : Math.max(0, need - star.streakMs);
+    $('nextStar').classList.toggle('idle', idle);
+    $('nextText').textContent = '⭐ 다음 별까지 ' + fmtShort(left);
+    $('nextFill').style.width = (idle ? 0 : Math.min(100, star.streakMs / need * 100)) + '%';
+    let sub = '';
+    if (noMic) sub = '마이크를 켜면 별을 모아요';
+    else if (idle) sub = '시작하면 별을 모아요';
+    else if (timer.state === 'paused') sub = '잠깐 멈춤';
+    else if (stage === 2) sub = '🙉 소리를 줄여요';
+    else if (star.session > 0) sub = '이번 시간 ⭐ ' + star.session + '개';
+    $('nextSub').textContent = sub;
+  }
+
+  // 누적 별 바꾸기. celebrate=true일 때만 목표 달성 축하를 띄움
+  function setStars(v, celebrate) {
+    const before = settings.totalStars;
+    settings.totalStars = Math.min(9999, Math.max(0, Math.round(Number(v)) || 0));
+    if (settings.totalStars < settings.classGoal) {
+      settings.goalCelebrated = false;
+    } else if (!settings.goalCelebrated) {
+      settings.goalCelebrated = true;
+      if (celebrate) showGoal();
+    }
+    saveSettings();
+    renderStars(settings.totalStars > before);
+  }
+
+  function renderStars(pop) {
+    const n = settings.totalStars, goal = settings.classGoal;
+    const el = $('starCount');
+    el.textContent = n;
+    if (pop) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+    $('goalCount').textContent = goal;
+    $('goalFill').style.width = Math.min(100, n / goal * 100) + '%';
+    if (document.activeElement !== $('starsInput')) $('starsInput').value = n;
+  }
+
+  function clampInt(v, lo, hi, fallback) {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+  }
+
+  $('starsInput').addEventListener('change', (e) => setStars(e.target.value, false));
+  $('starPlus').addEventListener('click', () => setStars(settings.totalStars + 1, true));
+  $('starMinus').addEventListener('click', () => setStars(settings.totalStars - 1, false));
+  $('starClear').addEventListener('click', () => {
+    if (confirm('모은 별을 모두 지울까요?\n지우면 되돌릴 수 없어요.')) setStars(0, false);
+  });
+  $('goalInput').addEventListener('change', (e) => {
+    settings.classGoal = clampInt(e.target.value, 1, 999, settings.classGoal);
+    // 목표를 바꿨을 때 이미 넘은 상태면 축하는 띄우지 않음
+    settings.goalCelebrated = settings.totalStars >= settings.classGoal;
+    e.target.value = settings.classGoal;
+    saveSettings(); renderStars(false);
+  });
+  $('minPerStarInput').addEventListener('change', (e) => {
+    settings.minutesPerStar = clampInt(e.target.value, 1, 20, settings.minutesPerStar);
+    e.target.value = settings.minutesPerStar;
+    saveSettings();
+  });
+  $('redResetInput').addEventListener('change', (e) => {
+    settings.redResetSeconds = clampInt(e.target.value, 1, 30, settings.redResetSeconds);
+    e.target.value = settings.redResetSeconds;
+    saveSettings();
+  });
+
+  /* ---------- 목표 달성 축하 (색종이) ---------- */
+  function showGoal() {
+    $('goalText').textContent = '별 ' + settings.classGoal + '개를 모두 모았어요! 👏';
+    $('goalOverlay').hidden = false;
+    runConfetti();
+  }
+  $('goalClose').addEventListener('click', () => { $('goalOverlay').hidden = true; });
+
+  function runConfetti() {
+    const cv = $('confetti');
+    const ctx = cv.getContext('2d');
+    cv.hidden = false;
+    cv.width = innerWidth; cv.height = innerHeight;
+    const colors = ['#2E9E5B', '#F2B705', '#D64545', '#3B82F6', '#A855F7', '#F97316'];
+    const bits = Array.from({ length: 180 }, () => ({
+      x: Math.random() * cv.width,
+      y: -Math.random() * cv.height * 0.6,
+      w: 8 + Math.random() * 8, h: 10 + Math.random() * 10,
+      vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 3,
+      rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.2,
+      color: colors[Math.floor(Math.random() * colors.length)]
+    }));
+    const startT = performance.now();
+    (function frame(t) {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      bits.forEach((b) => {
+        b.x += b.vx; b.y += b.vy; b.vy += 0.03; b.rot += b.vr;
+        ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot);
+        ctx.fillStyle = b.color; ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
+        ctx.restore();
+      });
+      if (t - startT < 5000) requestAnimationFrame(frame);
+      else { ctx.clearRect(0, 0, cv.width, cv.height); cv.hidden = true; }
+    })(startT);
+  }
+
+  /* =========================================================
+     활동 모드 (F3)
+     ========================================================= */
+  function setMode(mode) {
+    if (!DEFAULTS.thr[mode]) return;
+    settings.mode = mode;
+    upHeld = 0; downHeld = 0;
+    saveSettings();
+    renderModes();
+    renderThrControls();
+  }
+  function renderModes() {
+    document.querySelectorAll('.mode-btn[data-mode]').forEach((b) => {
+      const on = b.dataset.mode === settings.mode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on);
+    });
+  }
+  document.querySelectorAll('.mode-btn[data-mode]').forEach((b) => {
+    b.addEventListener('click', () => setMode(b.dataset.mode));
+  });
+
+  /* =========================================================
+     설정 패널 (F7)
+     ========================================================= */
+  const GAP = 5;   // 노랑과 빨강 기준은 최소 5점 떨어지게
+
+  function renderThrControls() {
+    const { y, r } = currentThr();
+    $('thrY').value = y; $('thrYv').textContent = y;
+    $('thrR').value = r; $('thrRv').textContent = r;
+  }
+  $('thrY').addEventListener('input', (e) => {
+    const t = settings.thr[settings.mode];
+    t.y = Math.min(Number(e.target.value), t.r - GAP);
+    renderThrControls(); saveSettings();
+  });
+  $('thrR').addEventListener('input', (e) => {
+    const t = settings.thr[settings.mode];
+    t.r = Math.max(Number(e.target.value), t.y + GAP);
+    renderThrControls(); saveSettings();
+  });
+  $('thrReset').addEventListener('click', () => {
+    settings.thr[settings.mode] = { ...DEFAULTS.thr[settings.mode] };
+    renderThrControls(); saveSettings();
+  });
+
+  // 감도
+  function renderSens() {
+    $('sens').value = settings.sensitivity;
+    $('sensV').textContent = Number(settings.sensitivity).toFixed(1) + '배';
+  }
+  $('sens').addEventListener('input', (e) => {
+    settings.sensitivity = Number(e.target.value);
+    renderSens(); saveSettings();
+  });
+
+  // 신호등 문구
+  function renderLabels() {
+    [0, 1, 2].forEach((i) => { $('label' + i).value = settings.labels[i]; });
+  }
+  [0, 1, 2].forEach((i) => {
+    $('label' + i).addEventListener('input', (e) => {
+      settings.labels[i] = e.target.value.trim() || DEFAULTS.labels[i];
+      saveSettings();
+      renderStage(true);
+    });
+  });
+
+  // 마이크 목록 (여러 개일 때만 고르는 칸을 보여 줌)
+  async function refreshMicList() {
+    const sel = $('micSelect');
+    const note = $('micNote');
+    if (TEST_MODE) { $('micRow').hidden = true; note.textContent = '🧪 가짜 소리 모드예요. 마이크를 쓰지 않아요.'; return; }
+    if (!micStream || !navigator.mediaDevices?.enumerateDevices) { $('micRow').hidden = true; note.textContent = ''; return; }
+    const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+    const inUse = micStream.getAudioTracks()[0];
+    $('micRow').hidden = devices.length < 2;
+    note.textContent = devices.length < 2 ? ('사용 중인 마이크: ' + (inUse?.label || '기본 마이크')) : '';
+    sel.innerHTML = '';
+    sel.add(new Option('기본 마이크', ''));
+    devices.forEach((d, i) => {
+      if (d.deviceId === 'default' || d.deviceId === 'communications') return;
+      sel.add(new Option(d.label || ('마이크 ' + (i + 1)), d.deviceId));
+    });
+    sel.value = settings.micId;
+    if (sel.value !== settings.micId) sel.value = '';
+  }
+  $('micSelect').addEventListener('change', async (e) => {
+    const before = settings.micId;
+    settings.micId = e.target.value;
+    try {
+      await openMic();
+      saveSettings();
+      $('micNote').textContent = '';
+    } catch (err) {
+      settings.micId = before;
+      e.target.value = before;
+      $('micNote').textContent = micErrorText(err);
+    }
+  });
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (panelOpen) refreshMicList(); });
+
+  // 설정 기본값으로 (별은 유지)
+  $('resetAll').addEventListener('click', async () => {
+    if (!confirm('설정을 모두 처음 상태로 되돌릴까요?\n(모은 별은 그대로 남아요)')) return;
+    const keep = { totalStars: settings.totalStars, goalCelebrated: settings.goalCelebrated };
+    const micChanged = settings.micId !== DEFAULTS.micId;
+    Object.assign(settings, structuredClone(DEFAULTS), keep);
+    saveSettings();
+    if (micChanged && micStream) { try { await openMic(); } catch (e) { /* 기본 마이크 실패는 다음 번에 */ } }
+    renderAllSettings();
+  });
+
+  function renderAllSettings() {
+    renderModes(); renderThrControls(); renderSens(); renderLabels(); renderStage(true);
+    $('chimeOn').checked = settings.chimeOn;
+    $('flashOn').checked = settings.flashOn;
+    $('goalInput').value = settings.classGoal;
+    $('minPerStarInput').value = settings.minutesPerStar;
+    $('redResetInput').value = settings.redResetSeconds;
+    renderStars(false);
+    renderTimer();
+    renderNextStar();
+  }
+
+  // 패널 열고 닫기
+  let panelOpen = false;
+  function openPanel() {
+    panelOpen = true;
+    renderAllSettings();
+    refreshMicList();
+    $('panel').classList.add('open');
+    $('panel').setAttribute('aria-hidden', 'false');
+    $('backdrop').hidden = false;
+  }
+  function closePanel() {
+    panelOpen = false;
+    $('panel').classList.remove('open');
+    $('panel').setAttribute('aria-hidden', 'true');
+    $('backdrop').hidden = true;
+  }
+  $('settingsBtn').addEventListener('click', () => (panelOpen ? closePanel() : openPanel()));
+  $('panelClose').addEventListener('click', closePanel);
+  $('backdrop').addEventListener('click', closePanel);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!$('goalOverlay').hidden) $('goalOverlay').hidden = true;
+    else if (!$('doneOverlay').hidden) $('doneOverlay').hidden = true;
+    else if (panelOpen) closePanel();
+  });
+
+  renderAllSettings();
+  $('unsaved').hidden = storageOk;
+
+  // 점검용으로 바깥에서 볼 수 있게 (화면 동작에는 영향 없음)
+  window.__noise = {
+    get stage() { return stage; }, get score() { return smoothScore; }, setTest(v) { testRaw = v; },
+    get timer() { return { ...timer, remain: timerRemain() }; },
+    skip(ms) { timer.endAt -= ms; },  // 점검용: 타이머를 빨리 감기
+    get star() { return { ...star }; },
+    addStreak(ms) { star.streakMs += ms; }   // 점검용: 연속 시간 빨리 감기
+  };
+})();
+</script>
+</body>
+</html>
